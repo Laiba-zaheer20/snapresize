@@ -1,0 +1,64 @@
+services:
+  # Monolith: web page, upload / status / gallery / stats APIs, Job Cache, duplicate check
+  app:
+    build: ./app
+    ports:
+      - "8080:8080"            # http://localhost:8080
+    environment:
+      DATABASE_URL: postgresql://snap:snap@db:5432/snap
+      DATA_DIR: /data
+    volumes:
+      - files:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Microservice: polls the jobs table and resizes images (scale with --scale worker=3)
+  worker:
+    build: ./worker
+    environment:
+      DATABASE_URL: postgresql://snap:snap@db:5432/snap
+      DATA_DIR: /data
+    volumes:
+      - files:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # PostgreSQL: the jobs table (also the work queue)
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: snap
+      POSTGRES_PASSWORD: snap
+      POSTGRES_DB: snap
+    ports:
+      - "5432:5432"            # for desktop tools (DBeaver, TablePlus, VS Code); change to "5433:5432" if 5432 is taken
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snap -d snap"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # Adminer: database viewer in the browser at http://localhost:8081
+  # Log in with System: PostgreSQL, Server: db, Username: snap, Password: snap, Database: snap
+  adminer:
+    image: adminer:4
+    ports:
+      - "8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  files:    # shared folder: /data/uploads and /data/thumbs
+  pgdata:   # database files

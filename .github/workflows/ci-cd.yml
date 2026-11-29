@@ -1,0 +1,183 @@
+# SnapResize CI/CD pipeline
+# Code change → git push → security scan → unit tests → build → S3 → deploy to EC2 → verify production
+#
+# Needs these repository settings (Settings → Secrets and variables → Actions):
+#   Secrets:   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET, EC2_USER, EC2_SSH_KEY
+#   Variables: EC2_HOST  (the server's public IP or DNS name, e.g. 13.233.10.20)
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:        # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+env:
+  VERSION: v1.0.${{ github.run_number }}   # every pipeline run produces a new version
+
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: false                 # never interrupt a deployment halfway
+
+jobs:
+  # ---------------------------------------------------------------- 1
+  security:
+    name: 1. Security scan (DevSecOps)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0                    # full history, so secret scanning checks every commit
+
+      - name: Secret scanning (Gitleaks)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git . --redact --verbose
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install scanners
+        run: pip install bandit==1.7.10 pip-audit==2.7.3
+
+      - name: Static code analysis (Bandit, SAST)
+        run: bandit -r app worker -ll
+
+      - name: Dependency vulnerability scan (pip-audit)
+        run: pip-audit -r app/requirements.txt -r worker/requirements.txt
+
+  # ---------------------------------------------------------------- 2
+  test:
+    name: 2. Unit tests
+    needs: security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            app/requirements.txt
+            worker/requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run unit tests (the pipeline stops here if any test fails)
+        run: pytest -v --junitxml=test-results.xml
+
+      - name: Save test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: test-results.xml
+
+  # ---------------------------------------------------------------- 3
+  build:
+    name: 3. Build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Stamp the version
+        run: echo "$VERSION" > app/VERSION
+
+      - name: Package build-${{ env.VERSION }}.zip
+        run: |
+          mkdir -p dist
+          zip -r "dist/build-$VERSION.zip" app worker db deploy docker-compose.prod.yml -x '*/__pycache__/*'
+          unzip -l "dist/build-$VERSION.zip"
+          echo "### Built \`build-$VERSION.zip\` ($(du -h "dist/build-$VERSION.zip" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ env.VERSION }}
+          path: dist/build-${{ env.VERSION }}.zip
+          retention-days: 14
+
+  # ---------------------------------------------------------------- 4
+  upload:
+    name: 4. Store build in S3
+    needs: build
+    if: github.event_name != 'pull_request'     # pull requests are tested, not deployed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ env.VERSION }}
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Upload to S3 (versioned copy + latest)
+        env:
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          aws s3 cp "build-$VERSION.zip" "s3://$S3_BUCKET/builds/build-$VERSION.zip"
+          aws s3 cp "build-$VERSION.zip" "s3://$S3_BUCKET/builds/latest.zip"
+          aws s3 ls "s3://$S3_BUCKET/builds/"
+          echo "### Uploaded \`builds/build-$VERSION.zip\` and \`builds/latest.zip\` to S3" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------- 5
+  deploy:
+    name: 5. Deploy latest build to EC2
+    needs: upload
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: http://${{ vars.EC2_HOST }}
+    steps:
+      - name: Pull latest.zip from S3 on the server and deploy it
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+        with:
+          host: ${{ vars.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: S3_BUCKET,AWS_DEFAULT_REGION
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            aws s3 cp "s3://$S3_BUCKET/builds/latest.zip" /tmp/snapresize-latest.zip
+            unzip -p /tmp/snapresize-latest.zip deploy/deploy.sh > /tmp/snapresize-deploy.sh
+            bash /tmp/snapresize-deploy.sh /tmp/snapresize-latest.zip
+
+  # ---------------------------------------------------------------- 6
+  verify:
+    name: 6. Verify production
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      SITE: http://${{ vars.EC2_HOST }}
+    steps:
+      - name: Check the live site runs ${{ env.VERSION }}
+        run: |
+          for i in $(seq 1 20); do
+            live=$(curl -fsS "$SITE/api/version" | jq -r .version || true)
+            echo "Attempt $i: production reports '$live', expected '$VERSION'"
+            if [ "$live" = "$VERSION" ]; then
+              curl -fsS -o /dev/null "$SITE/" && echo "Home page loads"
+              echo "### ✅ Production at $SITE is running $VERSION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "### ❌ Production did not report $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

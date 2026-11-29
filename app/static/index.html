@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SnapResize</title>
+  <style>
+    :root {
+      --bg: #f4f2ee; --card: #ffffff; --ink: #1b1f3b; --muted: #6b7088; --line: #e4e1da;
+      --accent: #ff6b4a; --accent-2: #6a5cff; --good: #1f9d6b; --warn: #c98a00; --bad: #d64545;
+      --cache: #f5a524; --radius: 18px; --shadow: 0 10px 30px rgba(27, 31, 59, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px 64px; }
+    button { font: inherit; }
+
+    /* ---------- header ---------- */
+    header { background: linear-gradient(120deg, var(--ink) 0%, #2d2a6e 55%, var(--accent-2) 100%); color: #fff; padding: 40px 0 110px; }
+    header .wrap { padding-bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), #ffb347); display: grid; place-items: center; font-size: 22px; }
+    header p { margin: 10px 0 0; color: #d6d4f5; font-size: 16px; max-width: 520px; }
+    .stack { font-size: 13px; color: #c9c6f5; display: flex; gap: 8px; flex-wrap: wrap; }
+    .stack span { border: 1px solid rgba(255,255,255,0.25); padding: 4px 10px; border-radius: 999px; }
+    .ver { font-size: 13px; font-weight: 800; letter-spacing: 0.3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.35); padding: 4px 10px; border-radius: 999px; }
+    footer { text-align: center; color: var(--muted); font-size: 13px; padding: 0 20px 32px; }
+    footer b { color: var(--ink); }
+
+    /* ---------- stats bar ---------- */
+    .stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: -80px; }
+    .stat { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 18px 20px; position: relative; overflow: hidden; }
+    .stat::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--c, var(--accent-2)); }
+    .stat .k { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat .v { font-size: 30px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
+    .stat .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .stat .bar { height: 6px; background: #f0eee9; border-radius: 99px; margin-top: 10px; overflow: hidden; }
+    .stat .bar div { height: 100%; width: 0; background: var(--cache); border-radius: 99px; transition: width 0.6s; }
+
+    .panel { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; }
+    h2 { font-size: 22px; margin: 40px 0 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    h2 small { font-size: 14px; color: var(--muted); font-weight: 500; }
+
+    /* ---------- upload ---------- */
+    .upload { margin-top: 20px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+    .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px dashed #c9c5f2; border-radius: 14px; padding: 32px 20px; text-align: center; cursor: pointer; transition: 0.2s; background: #faf9ff; min-height: 210px; }
+    .drop:hover, .drop.over { border-color: var(--accent-2); background: #f1efff; }
+    .drop .icon { font-size: 40px; }
+    .drop strong { display: block; font-size: 18px; margin: 8px 0 4px; }
+    .drop span { color: var(--muted); font-size: 14px; }
+    .drop input { display: none; }
+    .picked { display: flex; flex-direction: column; }
+    .picked h3 { margin: 0 0 10px; font-size: 16px; }
+    .files { flex: 1; display: flex; flex-direction: column; gap: 8px; max-height: 170px; overflow: auto; }
+    .file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+    .file img { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; background: #eee; }
+    .file .fn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .file .fs { color: var(--muted); font-size: 12px; }
+    .file button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; }
+    .none { color: var(--muted); font-size: 14px; padding: 12px 0; }
+    .btn { margin-top: 14px; padding: 12px 26px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; box-shadow: 0 6px 16px rgba(255, 107, 74, 0.35); }
+    .btn:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+
+    /* ---------- session queue ---------- */
+    .queue { display: flex; flex-direction: column; gap: 8px; }
+    .qrow { display: grid; grid-template-columns: 44px 1fr auto auto; gap: 12px; align-items: center; padding: 10px 14px; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); cursor: pointer; border: 2px solid transparent; animation: rise 0.3s ease; }
+    .qrow.selected { border-color: var(--accent-2); }
+    .qrow img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #eee; }
+    .qrow .qn { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qrow .qm { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .qrow .qt { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.3px; }
+    .badge.DONE { background: #e3f5ec; color: var(--good); }
+    .badge.PENDING, .badge.UPLOADING { background: #fff4d6; color: var(--warn); }
+    .badge.PROCESSING { background: #efedff; color: var(--accent-2); }
+    .badge.FAILED { background: #fbe9e9; color: var(--bad); }
+    .badge.PROCESSING::before, .badge.UPLOADING::before, .badge.PENDING::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite; }
+
+    /* ---------- live architecture panel ---------- */
+    .live { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
+    .node { position: relative; text-align: center; padding: 0 8px; }
+    .node + .node::before { content: ""; position: absolute; top: 30px; left: -50%; width: 100%; height: 3px; background: var(--line); z-index: 0; transition: background 0.4s; }
+    .node.done + .node::before, .node.done + .node.active::before, .node.done + .node.hit::before { background: var(--good); }
+    .dot { position: relative; z-index: 1; width: 60px; height: 60px; margin: 0 auto; border-radius: 18px; display: grid; place-items: center; font-size: 26px; background: #f3f2ef; border: 2px solid var(--line); transition: 0.3s; }
+    .node .nm { font-weight: 800; font-size: 14px; margin-top: 10px; }
+    .node .st { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 32px; line-height: 1.35; }
+    .node.done .dot { background: #e3f5ec; border-color: var(--good); }
+    .node.active .dot { background: #efedff; border-color: var(--accent-2); box-shadow: 0 0 0 6px rgba(106, 92, 255, 0.15); animation: glow 1.2s infinite; }
+    .node.hit .dot { background: #fff1d6; border-color: var(--cache); box-shadow: 0 0 0 6px rgba(245, 165, 36, 0.2); }
+    .node.fail .dot { background: #fbe9e9; border-color: var(--bad); }
+    .node.skip .dot { background: #f6f5f2; border-style: dashed; opacity: 0.55; }
+    .node.skip .st { font-weight: 600; color: var(--ink); }
+    .chip.reuse { background: #e6f6f1; color: #0f7a5c; }
+    .reuse-tag { color: #0f7a5c; font-weight: 700; }
+    .node.active .st, .node.hit .st { color: var(--ink); font-weight: 600; }
+    .live-empty { color: var(--muted); text-align: center; padding: 8px 0 0; font-size: 14px; }
+
+    /* ---------- result ---------- */
+    .rhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .times { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip { padding: 5px 10px; border-radius: 999px; background: #f3f2ef; font-size: 13px; font-weight: 600; }
+    .chip.big { background: #efedff; color: var(--accent-2); }
+    .src { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; display: none; }
+    .src.HIT { display: inline-block; background: #fff1d6; color: #b86e00; }
+    .src.MISS { display: inline-block; background: #e7f1fb; color: #1d5fa8; }
+    .tabs { display: inline-flex; background: #f3f2ef; border-radius: 999px; padding: 4px; }
+    .tabs button { border: 0; background: none; padding: 7px 16px; border-radius: 999px; font-weight: 700; font-size: 13px; color: var(--muted); cursor: pointer; }
+    .tabs button.on { background: var(--card); color: var(--ink); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+
+    .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .imgbox { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+    .imgbox .label { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; font-weight: 700; border-bottom: 1px solid var(--line); }
+    .stage { height: 300px; display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: repeating-conic-gradient(#f3f2ef 0% 25%, #fbfaf8 0% 50%) 50% / 20px 20px; }
+    .stage img { max-width: 100%; max-height: 268px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
+    .stage .wait { color: var(--muted); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+    .stats { display: flex; gap: 8px; padding: 12px 16px; flex-wrap: wrap; }
+    .dl { font-size: 13px; color: var(--accent-2); text-decoration: none; font-weight: 700; }
+
+    .slider-wrap { max-width: 820px; margin: 0 auto; }
+    .slider { position: relative; width: 100%; border-radius: 14px; overflow: hidden; background: #111; user-select: none; }
+    .slider img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .slider .thumb-layer { clip-path: inset(0 0 0 50%); image-rendering: auto; }
+    .slider .handle { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; background: #fff; transform: translateX(-50%); pointer-events: none; box-shadow: 0 0 10px rgba(0,0,0,0.4); }
+    .slider .handle::after { content: "⇆"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-weight: 800; color: var(--ink); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .slider input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }
+    .slider .tag { position: absolute; top: 12px; padding: 5px 10px; border-radius: 8px; background: rgba(27,31,59,0.8); color: #fff; font-size: 12px; font-weight: 700; pointer-events: none; }
+    .slider .tag.l { left: 12px; } .slider .tag.r { right: 12px; }
+    .hint { text-align: center; color: var(--muted); font-size: 13px; margin-top: 10px; }
+    .saving { margin-top: 16px; padding: 14px 18px; border-radius: 12px; background: #e3f5ec; color: var(--good); font-weight: 700; display: none; }
+
+    /* ---------- gallery ---------- */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+    .card { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; cursor: pointer; transition: transform 0.15s; border: 2px solid transparent; }
+    .card:hover { transform: translateY(-3px); }
+    .card.selected { border-color: var(--accent-2); }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; height: 120px; }
+    .pair div { display: grid; place-items: center; overflow: hidden; background: #f3f2ef; position: relative; }
+    .pair div + div { border-left: 1px solid var(--line); }
+    .pair img { width: 100%; height: 100%; object-fit: cover; }
+    .pair .noimg { color: var(--muted); font-size: 12px; font-weight: 700; }
+    .pair em { position: absolute; bottom: 6px; left: 6px; font-style: normal; font-size: 11px; font-weight: 700; background: rgba(27,31,59,0.75); color: #fff; padding: 2px 7px; border-radius: 6px; }
+    .card .body { padding: 12px 14px; }
+    .card .name { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card .meta { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+    .empty { color: var(--muted); padding: 24px; text-align: center; grid-column: 1 / -1; }
+
+    /* ---------- toasts ---------- */
+    .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 50; max-width: calc(100vw - 40px); }
+    .toast { min-width: 260px; max-width: 360px; background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); font-size: 14px; display: flex; gap: 10px; align-items: flex-start; animation: rise 0.3s ease; border-left: 5px solid var(--accent-2); }
+    .toast.good { border-left-color: #3ccf8e; } .toast.bad { border-left-color: #ff6b6b; } .toast.cache { border-left-color: var(--cache); }
+    .toast.out { opacity: 0; transform: translateY(10px); transition: 0.3s; }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    @keyframes pulse { 50% { opacity: 0.3; } }
+    @keyframes glow { 50% { box-shadow: 0 0 0 10px rgba(106, 92, 255, 0.05); } }
+
+    @media (max-width: 860px) {
+      .stats-bar { grid-template-columns: 1fr 1fr; gap: 12px; }
+      .stat { padding: 14px 16px; } .stat .v { font-size: 22px; } .stat .k { font-size: 11px; }
+      .toasts { left: 12px; right: 12px; bottom: 12px; } .toast { max-width: none; }
+      .upload, .compare { grid-template-columns: 1fr; }
+      .live { grid-template-columns: 1fr; gap: 14px; }
+      .node { display: grid; grid-template-columns: 60px 1fr; gap: 0 14px; text-align: left; align-items: center; }
+      .node + .node::before { top: -14px; left: 29px; width: 3px; height: 14px; }
+      .node .dot { margin: 0; grid-row: span 2; }
+      .node .nm { margin-top: 0; } .node .st { min-height: 0; }
+      .stage { height: 220px; } .stage img { max-height: 188px; }
+      .qrow { grid-template-columns: 44px 1fr auto; } .qrow .qt { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div>
+        <div class="brand"><div class="logo">✂</div>SnapResize <span class="ver" id="ver">…</span></div>
+        <p>Upload photos and get lightweight 200 px thumbnails, made in the background by the worker service.</p>
+      </div>
+      <div class="stack"><span>App · Flask monolith</span><span>Worker · microservice</span><span>PostgreSQL 16</span><span>Job Cache</span></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Stats bar -->
+    <section class="stats-bar">
+      <div class="stat" style="--c: var(--accent-2)"><div class="k">Images processed</div><div class="v" id="stDone">–</div><div class="s" id="stDoneSub">&nbsp;</div></div>
+      <div class="stat" style="--c: var(--good)"><div class="k">Space saved</div><div class="v" id="stSaved">–</div><div class="s">originals vs thumbnails</div></div>
+      <div class="stat" style="--c: var(--accent)"><div class="k">Average time</div><div class="v" id="stAvg">–</div><div class="s">upload to thumbnail</div></div>
+      <div class="stat" style="--c: var(--cache)"><div class="k">Cache hit rate</div><div class="v" id="stCache">–</div><div class="s" id="stCacheSub">&nbsp;</div><div class="bar"><div id="stCacheBar"></div></div></div>
+    </section>
+
+    <!-- Upload -->
+    <section class="panel upload">
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="image/*" multiple>
+        <div class="icon">🖼️</div>
+        <strong>Drag images here or click to choose</strong>
+        <span>Choose one or many · JPG, PNG, GIF, WEBP or BMP · up to 10 MB each</span>
+      </label>
+      <div class="picked">
+        <h3 id="pickedTitle">Selected images</h3>
+        <div class="files" id="files"><div class="none">No images selected yet.</div></div>
+        <div><button class="btn" id="go" disabled>Upload and resize</button></div>
+      </div>
+    </section>
+
+    <!-- Session queue -->
+    <section id="queueSec" style="display:none">
+      <h2>Your uploads <small id="queueInfo"></small></h2>
+      <div class="queue" id="queue"></div>
+    </section>
+
+    <!-- Live architecture -->
+    <h2>Live: where is the job right now? <small id="liveJob"></small></h2>
+    <section class="panel">
+      <div class="live" id="live">
+        <div class="node" id="nBrowser"><div class="dot">🌐</div><div class="nm">Browser</div><div class="st">Waiting for an upload</div></div>
+        <div class="node" id="nApp"><div class="dot">🧩</div><div class="nm">App Service</div><div class="st">Receives the image</div></div>
+        <div class="node" id="nDb"><div class="dot">🐘</div><div class="nm">PostgreSQL</div><div class="st">Stores the job</div></div>
+        <div class="node" id="nWorker"><div class="dot">⚙️</div><div class="nm">Worker</div><div class="st">Resizes the image</div></div>
+        <div class="node" id="nCache"><div class="dot">⚡</div><div class="nm">Job Cache</div><div class="st">Serves finished jobs</div></div>
+      </div>
+      <div class="live-empty" id="liveEmpty">Upload an image, or click one in the gallery, to watch it move through the architecture.</div>
+    </section>
+
+    <!-- Result -->
+    <section id="result" style="display:none">
+      <h2>Result <small id="resultName"></small> <span class="src" id="src"></span></h2>
+      <div class="panel">
+        <div class="rhead">
+          <div class="times" id="times"></div>
+          <div class="tabs"><button class="on" data-view="side">Side by side</button><button data-view="slider">Compare slider</button></div>
+        </div>
+
+        <div id="viewSide" class="compare">
+          <div class="imgbox">
+            <div class="label">Original <a class="dl" id="origDl" download>Download</a></div>
+            <div class="stage"><img id="origImg" alt="Original image"></div>
+            <div class="stats" id="origStats"></div>
+          </div>
+          <div class="imgbox">
+            <div class="label">Thumbnail <a class="dl" id="thumbDl" download style="display:none">Download</a></div>
+            <div class="stage" id="thumbStage"><span class="wait">Waiting for the worker…</span></div>
+            <div class="stats" id="thumbStats"></div>
+          </div>
+        </div>
+
+        <div id="viewSlider" class="slider-wrap" style="display:none">
+          <div class="slider" id="slider">
+            <img id="slOrig" alt="Original">
+            <img id="slThumb" class="thumb-layer" alt="Thumbnail scaled up">
+            <div class="handle" id="slHandle"></div>
+            <span class="tag l" id="slTagL">Original</span>
+            <span class="tag r" id="slTagR">Thumbnail</span>
+            <input type="range" id="slRange" min="0" max="100" value="50" aria-label="Compare original and thumbnail">
+          </div>
+          <div class="hint">Drag the handle. The thumbnail is stretched to the same size, so you can see how much detail it loses.</div>
+        </div>
+
+        <div class="saving" id="saving"></div>
+      </div>
+    </section>
+
+    <!-- Gallery -->
+    <h2>Previous uploads <small id="count"></small></h2>
+    <section class="gallery" id="gallery"></section>
+  </main>
+
+  <footer>Deployed version <b id="verFoot">…</b> · built and shipped by GitHub Actions → AWS S3 → EC2</footer>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const MAX_BYTES = 10 * 1024 * 1024;
+    const FINISHED = ["DONE", "FAILED"];
+    let picked = [];                 // files chosen but not uploaded yet
+    const session = new Map();       // job id -> { file name, preview url, last job, row element }
+    let selectedId = null, selectedSource = "", view = "side";
+
+    // ---------- helpers ----------
+    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+    function fmtBytes(b) {
+      if (b == null) return "–";
+      if (b < 1024) return b + " B";
+      if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+      return (b / 1048576).toFixed(2) + " MB";
+    }
+    const fmtDims = (w, h) => (w && h) ? `${w} × ${h} px` : "– × – px";
+    const fmtSec = (s) => s == null ? "–" : s < 1 ? Math.round(s * 1000) + " ms" : s.toFixed(1) + " s";
+    const shortWorker = (w) => !w ? "" : w.length <= 14 ? w : w.slice(0, 12);
+    const workerLabel = (w) => !w ? "" : /^worker/i.test(w) ? shortWorker(w) : "worker " + shortWorker(w);
+
+    function toast(msg, kind = "") {
+      const t = el("div", "toast " + kind, msg);
+      $("toasts").append(t);
+      while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
+      setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, 3800);
+    }
+
+    // ---------- stats bar ----------
+    async function loadStats() {
+      try {
+        const s = await (await fetch("/api/stats")).json();
+        $("stDone").textContent = s.done;
+        $("stDoneSub").textContent = `${s.reused} reused · ${s.in_queue} in queue · ${s.failed} failed`;
+        $("stSaved").textContent = fmtBytes(s.bytes_saved);
+        $("stAvg").textContent = fmtSec(s.avg_seconds);
+        $("stCache").textContent = s.cache.hit_rate + "%";
+        $("stCacheSub").textContent = `${s.cache.hits} hits · ${s.cache.misses} misses`;
+        $("stCacheBar").style.width = s.cache.hit_rate + "%";
+      } catch (e) { /* stats are optional */ }
+    }
+
+    // ---------- choosing files ----------
+    const drop = $("drop");
+    ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", ev => addFiles(ev.dataTransfer.files));
+    $("file").addEventListener("change", ev => { addFiles(ev.target.files); ev.target.value = ""; });
+
+    function addFiles(list) {
+      for (const f of list) {
+        if (f.size > MAX_BYTES) { toast(`✗ ${f.name} is over 10 MB`, "bad"); continue; }
+        picked.push(f);
+      }
+      renderPicked();
+    }
+
+    function renderPicked() {
+      const box = $("files");
+      $("go").disabled = picked.length === 0;
+      $("go").textContent = picked.length > 1 ? `Upload and resize ${picked.length} images` : "Upload and resize";
+      $("pickedTitle").textContent = picked.length ? `Selected images (${picked.length})` : "Selected images";
+      if (!picked.length) { box.replaceChildren(el("div", "none", "No images selected yet.")); return; }
+      box.replaceChildren(...picked.map((f, i) => {
+        const row = el("div", "file");
+        const img = new Image(); img.src = URL.createObjectURL(f); img.alt = "";
+        const name = el("div", "fn", f.name);
+        const size = el("div", "fs", fmtBytes(f.size));
+        const x = el("button", "", "✕"); x.title = "Remove"; x.onclick = (e) => { e.preventDefault(); picked.splice(i, 1); renderPicked(); };
+        row.append(img, name, size, x);
+        return row;
+      }));
+    }
+
+    // ---------- uploading (several at once) ----------
+    $("go").addEventListener("click", async () => {
+      const files = picked; picked = []; renderPicked();
+      $("go").disabled = true;
+      let first = true;
+      await Promise.all(files.map(async (f) => {
+        const preview = URL.createObjectURL(f);
+        const temp = { id: null, status: "UPLOADING", original: { name: f.name, size: f.size }, timing: {} };
+        const row = queueRow(temp, preview);
+        if (first) { first = false; selectedId = null; showLive(temp, ""); $("liveJob").textContent = "· " + f.name; }
+        const form = new FormData(); form.append("image", f);
+        try {
+          const res = await fetch("/api/uploads", { method: "POST", body: form });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error || "Upload failed");
+          session.set(body.id, { name: f.name, preview, job: null, row });
+          if (body.reused_from) toast(`♻ ${f.name} is the same image as job #${body.reused_from}: thumbnail reused, no resizing needed`, "cache");
+          row.dataset.id = body.id;
+          row.onclick = () => select(body.id);
+          if (selectedId === null) select(body.id);
+        } catch (err) {
+          updateRow(row, { ...temp, status: "FAILED", error: err.message });
+          toast(`✗ ${f.name}: ${err.message}`, "bad");
+        }
+      }));
+      loadGallery(); loadStats();
+    });
+
+    function queueRow(job, preview) {
+      $("queueSec").style.display = "";
+      const row = el("div", "qrow");
+      const img = new Image(); img.src = preview; img.alt = "";
+      img.onerror = () => { img.removeAttribute("src"); img.style.background = "#fbe9e9"; };
+      const info = el("div"); info.append(el("div", "qn", job.original.name), el("div", "qm"));
+      row.append(img, info, el("div", "qt"), el("span", "badge"));
+      $("queue").prepend(row);
+      updateRow(row, job);
+      return row;
+    }
+
+    function updateRow(row, job) {
+      const [, info, t, badge] = row.children;
+      badge.className = "badge " + job.status; badge.textContent = job.status;
+      info.lastChild.textContent = job.status === "DONE"
+        ? `${fmtDims(job.original.width, job.original.height)} → ${fmtDims(job.thumbnail.width, job.thumbnail.height)} · ${fmtBytes(job.original.size)} → ${fmtBytes(job.thumbnail.size)}`
+        : job.status === "FAILED" ? (job.error || "Failed") : fmtBytes(job.original.size);
+      t.textContent = job.reused_from ? `♻ reused from #${job.reused_from}`
+        : job.timing && job.timing.total != null ? fmtSec(job.timing.total) + (job.worker ? " · " + workerLabel(job.worker) : "") : "";
+      row.classList.toggle("selected", Number(row.dataset.id) === selectedId);
+      const done = [...session.values()].filter(s => s.job && FINISHED.includes(s.job.status)).length;
+      $("queueInfo").textContent = `${done} of ${session.size} finished`;
+    }
+
+    // ---------- polling every job in this session ----------
+    async function pollSession() {
+      const active = [...session.entries()].filter(([, s]) => !s.job || !FINISHED.includes(s.job.status));
+      await Promise.all(active.map(async ([id, s]) => {
+        const res = await fetch("/api/jobs/" + id);
+        if (!res.ok) return;
+        const job = await res.json();
+        const was = s.job && s.job.status;
+        s.job = job;
+        updateRow(s.row, job);
+        if (id === selectedId) render(job, res.headers.get("X-Cache") || "");
+        if (job.status !== was && FINISHED.includes(job.status) && !job.reused_from) {
+          if (job.status === "DONE") toast(`✓ ${s.name} is ready in ${fmtSec(job.timing.total)}`, "good");
+          else toast(`✗ ${s.name} could not be resized`, "bad");
+          loadGallery(); loadStats();
+        } else if (job.status !== was && job.reused_from) { loadGallery(); loadStats(); }
+      }));
+      setTimeout(pollSession, 1000);
+    }
+
+    // ---------- selecting a job (from the queue or gallery) ----------
+    async function select(id) {
+      selectedId = id;
+      document.querySelectorAll(".qrow").forEach(r => r.classList.toggle("selected", Number(r.dataset.id) === id));
+      const res = await fetch("/api/jobs/" + id);
+      if (!res.ok || id !== selectedId) return;
+      const job = await res.json();
+      const src = res.headers.get("X-Cache") || "";
+      render(job, src);
+      if (src === "HIT") toast(`⚡ Job #${id} came straight from the Job Cache`, "cache");
+      loadStats();
+    }
+
+    function render(job, src) {
+      selectedSource = src;
+      showLive(job, src);
+      showResult(job, src);
+      document.querySelectorAll(".card").forEach(c => c.classList.toggle("selected", Number(c.dataset.id) === job.id));
+    }
+
+    // ---------- live architecture panel ----------
+    function setNode(id, state, text) { const n = $(id); n.className = "node " + state; n.querySelector(".st").textContent = text; }
+
+    function showLive(job, src) {
+      $("liveEmpty").style.display = "none";
+      if (job.id) $("liveJob").textContent = `· job #${job.id} · ${job.original.name}`;
+      const s = job.status;
+      if (s === "UPLOADING") {
+        setNode("nBrowser", "active", "Sending the image…");
+        setNode("nApp", "", "Receives the image"); setNode("nDb", "", "Stores the job");
+        setNode("nWorker", "", "Resizes the image"); setNode("nCache", "", "Serves finished jobs");
+        return;
+      }
+      setNode("nBrowser", "done", "Image sent");
+      if (job.reused_from) {
+        setNode("nApp", "done", "Took the image's fingerprint (SHA-256)");
+        setNode("nDb", "done", `Found the same image: job #${job.reused_from}`);
+        setNode("nWorker", "skip", "Skipped: earlier thumbnail reused");
+        if (src === "HIT") setNode("nCache", "hit", "⚡ Served from memory, no database query");
+        else setNode("nCache", "done", "Read from database, now cached");
+        return;
+      }
+      setNode("nApp", "done", "Saved original, created job");
+      if (s === "PENDING") {
+        setNode("nDb", "active", "Job queued, waiting for a worker");
+        setNode("nWorker", "", "Will claim the job soon");
+        setNode("nCache", "", "Not cached: still changing");
+      } else if (s === "PROCESSING") {
+        setNode("nDb", "done", `Waited ${fmtSec(job.timing.queued)} in the queue`);
+        setNode("nWorker", "active", `Resizing now (${workerLabel(job.worker)})`);
+        setNode("nCache", "", "Not cached: still changing");
+      } else if (s === "DONE") {
+        setNode("nDb", "done", `Waited ${fmtSec(job.timing.queued)} · marked DONE`);
+        setNode("nWorker", "done", `Resized in ${fmtSec(job.timing.resizing)} by ${workerLabel(job.worker)}`);
+        if (src === "HIT") setNode("nCache", "hit", "⚡ Served from memory, no database query");
+        else setNode("nCache", "done", "Read from database, now cached");
+      } else if (s === "FAILED") {
+        setNode("nDb", "done", "Job stored");
+        setNode("nWorker", "fail", `Failed after ${job.attempts} tries`);
+        setNode("nCache", src === "HIT" ? "hit" : "", src === "HIT" ? "⚡ Served from memory" : "Failed jobs are cached too");
+      }
+    }
+
+    // ---------- result section ----------
+    document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+      view = b.dataset.view;
+      document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+      $("viewSide").style.display = view === "side" ? "" : "none";
+      $("viewSlider").style.display = view === "slider" ? "" : "none";
+    }));
+    $("slRange").addEventListener("input", (e) => {
+      const p = e.target.value;
+      $("slThumb").style.clipPath = `inset(0 0 0 ${p}%)`;
+      $("slHandle").style.left = p + "%";
+    });
+    $("origImg").addEventListener("error", () => { $("origImg").style.display = "none"; });
+
+    function setSrc(img, url) { if (img.getAttribute("src") !== url) { img.style.display = ""; img.src = url; } }
+
+    function showResult(job, src) {
+      $("result").style.display = "";
+      $("resultName").textContent = `Job #${job.id} · ${job.original.name}`;
+      $("src").className = "src " + src;
+      $("src").textContent = src === "HIT" ? "⚡ From cache" : src === "MISS" ? "From database" : "";
+
+      const t = job.timing || {};
+      const chips = [];
+      if (job.reused_from) chips.push(el("span", "chip reuse", `♻ Same image as job #${job.reused_from}: no resizing needed`));
+      if (t.queued != null && !job.reused_from) chips.push(el("span", "chip", "Queued " + fmtSec(t.queued)));
+      if (t.resizing != null && !job.reused_from) chips.push(el("span", "chip", "Resizing " + fmtSec(t.resizing)));
+      if (t.total != null) chips.push(el("span", "chip big", "Total " + fmtSec(t.total)));
+      if (job.worker) chips.push(el("span", "chip", "Processed by " + workerLabel(job.worker)));
+      if (!chips.length) chips.push(el("span", "chip", job.status === "PENDING" ? "Waiting in the queue…" : job.status));
+      $("times").replaceChildren(...chips);
+
+      const o = job.original;
+      setSrc($("origImg"), o.url);
+      $("origDl").href = o.url;
+      $("origStats").replaceChildren(el("span", "chip big", fmtDims(o.width, o.height)), el("span", "chip", fmtBytes(o.size)));
+
+      const th = job.thumbnail, stage = $("thumbStage");
+      if (th) {
+        if (!stage.querySelector("img") || stage.querySelector("img").getAttribute("src") !== th.url) {
+          const img = new Image(); img.src = th.url; img.alt = "Thumbnail"; stage.replaceChildren(img);
+        }
+        $("thumbDl").href = th.url; $("thumbDl").style.display = "";
+        $("thumbStats").replaceChildren(el("span", "chip big", fmtDims(th.width, th.height)), el("span", "chip", fmtBytes(th.size)));
+        const pct = Math.round((1 - th.size / o.size) * 100);
+        $("saving").style.display = "block";
+        $("saving").textContent = pct > 0 ? `✓ The thumbnail is ${pct}% smaller: ${fmtBytes(o.size)} → ${fmtBytes(th.size)}` : `✓ Thumbnail ready: ${fmtBytes(th.size)}`;
+
+        // comparison slider: both layers share the original's shape
+        $("slider").style.aspectRatio = o.width && o.height ? `${o.width} / ${o.height}` : "4 / 3";
+        setSrc($("slOrig"), o.url); setSrc($("slThumb"), th.url);
+        $("slTagL").textContent = "Original · " + fmtDims(o.width, o.height);
+        $("slTagR").textContent = "Thumbnail · " + fmtDims(th.width, th.height);
+        document.querySelector('.tabs button[data-view="slider"]').disabled = false;
+      } else {
+        stage.replaceChildren(el("span", "wait", job.status === "FAILED" ? "Could not resize: " + (job.error || "unknown error") : "Waiting for the worker…"));
+        $("thumbDl").style.display = "none";
+        $("thumbStats").replaceChildren();
+        $("saving").style.display = "none";
+        document.querySelector('.tabs button[data-view="slider"]').disabled = true;
+        if (view === "slider") document.querySelector('.tabs button[data-view="side"]').click();
+      }
+    }
+
+    // ---------- gallery ----------
+    async function loadGallery() {
+      const jobs = await (await fetch("/api/jobs?limit=24")).json();
+      $("count").textContent = jobs.length ? `${jobs.length} most recent` : "";
+      const grid = $("gallery");
+      if (!jobs.length) { grid.replaceChildren(el("div", "empty", "No uploads yet. Your images will appear here.")); return; }
+      grid.replaceChildren(...jobs.map(card));
+    }
+
+    function card(job) {
+      const c = el("div", "card" + (job.id === selectedId ? " selected" : ""));
+      c.dataset.id = job.id;
+      const pair = el("div", "pair"), left = el("div"), right = el("div");
+      const oi = new Image(); oi.src = job.original.url; oi.alt = "Original"; oi.loading = "lazy";
+      oi.onerror = () => oi.replaceWith(el("span", "noimg", "Not a valid image"));
+      left.append(oi, el("em", "", "Original"));
+      if (job.thumbnail) {
+        const ti = new Image(); ti.src = job.thumbnail.url; ti.alt = "Thumbnail"; ti.loading = "lazy";
+        right.append(ti, el("em", "", "Thumb"));
+      } else right.append(el("span", "badge " + job.status, job.status));
+      pair.append(left, right);
+
+      const body = el("div", "body"), meta = el("div", "meta");
+      meta.append(el("span", "badge " + job.status, job.status),
+        el("div", "", `Original: ${fmtDims(job.original.width, job.original.height)} · ${fmtBytes(job.original.size)}`),
+        el("div", "", job.thumbnail ? `Thumbnail: ${fmtDims(job.thumbnail.width, job.thumbnail.height)} · ${fmtBytes(job.thumbnail.size)}` : `#${job.id} · ${new Date(job.created_at).toLocaleString()}`));
+      if (job.reused_from) meta.append(el("div", "reuse-tag", `♻ Reused from job #${job.reused_from}`));
+      body.append(el("div", "name", job.original.name), meta);
+      c.append(pair, body);
+      c.addEventListener("click", () => { select(job.id); window.scrollTo({ top: $("live").getBoundingClientRect().top + scrollY - 90, behavior: "smooth" }); });
+      return c;
+    }
+
+    // Version badge: proves which build is live in production
+    fetch("/api/version").then(r => r.json()).then(v => { $("ver").textContent = v.version; $("verFoot").textContent = v.version; }).catch(() => {});
+
+    loadStats(); loadGallery(); pollSession();
+    setInterval(loadStats, 5000);
+  </script>
+</body>
+</html>
